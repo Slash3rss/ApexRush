@@ -17,7 +17,7 @@ sensors/enable_gravity=true
 sensors/enable_accelerometer=true
 
 [rendering]
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 rendering_device/driver.ios="metal"
 textures/vram_compression/import_etc2_astc=true

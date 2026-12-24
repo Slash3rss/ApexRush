@@ -541,6 +541,9 @@ func check_game():
   print("FINISH ",mode," ",game.time)
  clear("finished")
  game=null
+ engine.stream=null
+ fx.stream=null
+ await get_tree().create_timer(0.35).timeout
  await get_tree().process_frame
  await get_tree().process_frame
  print("APEX CHECK OK")
