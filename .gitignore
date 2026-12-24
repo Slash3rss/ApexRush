@@ -1,0 +1,9 @@
+.godot/
+build/
+*.p12
+*.mobileprovision
+*.ipa
+*.app/
+*.xcuserstate
+.DS_Store
+*.log
