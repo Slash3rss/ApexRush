@@ -27,6 +27,8 @@ Pierwszy test sprawdza przechył, sklep, dźwięk, ustawienia, obie wersje języ
 
 Ścigacz przyspiesza sam. Aby uzyskać idealny start, wciśnij dopalacz w ostatnim ułamku sekundy odliczania, kiedy napis zmieni kolor na zielony.
 
+Na komputerze **Ustawienia → Ekran** zmieniają rozdzielczość i rozmiar interfejsu.
+
 Na iPhonie otwórz **Ustawienia → Sterowanie** i włącz **Przechył**. Opuść lewą krawędź telefonu, aby skręcić w lewo, a prawą, aby skręcić w prawo. Punkt na pasku pokazuje kierunek i siłę skrętu. Poziomo trzymany telefon oznacza jazdę prosto, a **Ustaw środek** zapamiętuje inne ułożenie. Jeśli punkt porusza się w złą stronę, wybierz **Odwróć kierunek**. Po uzyskaniu sygnału czujnika strzałki znikają.
 
 ## Sklep i kredyty

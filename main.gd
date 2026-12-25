@@ -20,6 +20,8 @@ const LINK={"off":"Brak połączenia z serwerem. Próbuję ponownie…","connect
 const PRESENCE={"on":["ONLINE",Color("8be36b")],"room":["W POKOJU",Color("74f5ff")],"race":["W WYŚCIGU",Color("ffce59")],"off":["OFFLINE",Color("7d8da3")],"asked":["CZEKA",Color("7d8da3")],"asks":["ZAPRASZA",Color("ffce59")]}
 var catalog
 var pilot={"key":"","track":0,"model":0,"stars":[0,0,0,0,0,0,0,0,0],"best":{},"ghosts":{},"awards":{},"configs":[],"owned":[0,1,2],"credits":2500,"level":1,"motion":false,"reverse":false,"neutral":0.0,"portrait":OS.has_feature("ios"),
+ # A computer only: size of the interface, full screen, and the lines of the picture in a window and in full screen (0 is all).
+ "size":1,"full":0,"frame":[720,0],
  "music":60,"effects":80,"scale":1 if OS.has_feature("mobile") else 2,"shadows":2,"smooth":1,"bloom":1,"limit":3,"meter":0,"language":"pl" if OS.get_locale_language()=="pl" else "en"}
 var english=preload("res://english.gd").new()
 var ui=CanvasLayer.new()
@@ -53,7 +55,10 @@ var phase=0.0
 var notice=""
 var preview_angle=0.0
 var testing=false
-var margin=Vector2.ZERO
+# A computer shows smaller elements than a phone.
+var desk=not OS.has_feature("mobile")
+# The side of the screen that the next elements hold on to: 0 is left or top, 1 is right or bottom.
+var side=Vector2(0.5,0.5)
 var loading=false
 var cover=CanvasLayer.new()
 var facing=-1.0
@@ -67,23 +72,25 @@ func _ready():
  heavy.font_weight=900
  heavy.font_italic=true
  add_child(ui)
- margin=(get_viewport().get_visible_rect().size-Vector2(1280,720))*0.5
- ui.offset=margin
+ get_window().size_changed.connect(fit)
+ fit()
  TranslationServer.add_translation(english)
  speak(pilot.language)
  cover.layer=20
  add_child(cover)
  top.layer=30
- top.offset=margin
  add_child(top)
+ page=top
+ side=Vector2(0.5,0)
  meter=label("",490,4,300,15,ICE,1)
- meter.reparent(top)
+ page=ui
  if AudioServer.bus_count==1:
   AudioServer.add_bus_effect(0,AudioEffectHardLimiter.new())
   for bus in ["music","effects"]:
    AudioServer.add_bus()
    AudioServer.set_bus_name(AudioServer.bus_count-1,bus)
  var splash=Loader.new(font,heavy)
+ splash.wide=desk
  cover.add_child(splash)
  await get_tree().process_frame
  catalog=JSON.parse_string(FileAccess.get_file_as_string("res://art/catalog.json"))
@@ -147,7 +154,8 @@ func restore(data):
   pilot.configs.append({"paint":int(catalog.fleet[i].paint),"levels":[2,2,2],"engine":0})
  for key in ["music","effects"]:volume(pilot[key],key)
  speak(pilot.language)
- adapt()
+ if desk and not testing:arrange()
+ else:adapt()
 
 func speak(language):
  pilot.language=language
@@ -158,11 +166,36 @@ func volume(level,key):
  AudioServer.set_bus_volume_linear(AudioServer.get_bus_index(key),pow(level/100.0,2))
 
 func adapt():
- get_viewport().scaling_3d_scale=[0.7,0.85,1.0][pilot.scale]
+ fit()
+ var sharp=[0.7,0.85,1.0][pilot.scale]
+ # Full screen always has all pixels of the monitor, so the interface stays sharp and only the 3D picture has fewer lines.
+ if desk and pilot.full and pilot.frame[1]:sharp*=minf(1,pilot.frame[1]/float(get_window().size.y))
+ get_viewport().scaling_3d_scale=sharp
  get_viewport().msaa_3d=pilot.smooth
  Engine.max_fps=[30,60,120,0][pilot.limit]
  meter.visible=pilot.meter==1
  if stage:stage.adapt(pilot)
+
+# Puts the game in a window or on the whole monitor.
+func arrange():
+ var window=get_window()
+ window.mode=Window.MODE_EXCLUSIVE_FULLSCREEN if pilot.full else Window.MODE_WINDOWED
+ # A window made for a larger monitor gets the largest size that fits on this one.
+ var list=[] if pilot.full else resolutions().filter(func(size):return size.y<=pilot.frame[0])
+ if list:
+  window.size=list[-1]
+  window.move_to_center()
+ adapt()
+
+# What to choose from: windows that fit on the desktop with their title, or pictures for the full screen up to the whole monitor.
+func resolutions(monitor=DisplayServer.screen_get_size(get_window().current_screen),desktop=DisplayServer.screen_get_usable_rect(get_window().current_screen).size):
+ var room=desktop+get_window().size-get_window().get_size_with_decorations()
+ var list=[]
+ for lines in [720,900,1080,1440,2160]:
+  var size=Vector2i(2*roundi(lines*(monitor.aspect() if pilot.full else 16/9.0)/2),lines)
+  if lines<monitor.y if pilot.full else size.x<=room.x and lines<=room.y:list.append(size)
+ if pilot.full:list.append(monitor)
+ return list
 
 # Fade to the music of the current screen, softer when a race is paused or over.
 func mix(dt):
@@ -192,6 +225,7 @@ func clear(new_screen,keep_stage=false):
  fx.stop()
  hud.clear()
  page=ui
+ side=Vector2(0.5,0.5)
  for c in ui.get_children():
   ui.remove_child(c)
   c.queue_free()
@@ -200,37 +234,48 @@ func clear(new_screen,keep_stage=false):
   stage.queue_free()
   stage=null
 
+# On a computer one unit is a pixel of a 1080p screen. In a small window it is at least 0.8 of a pixel, so that the text stays readable.
+func fit():
+ if not desk:return
+ var window=get_window()
+ var usual=clampf(0.8/minf(window.size.x/1280.0,window.size.y/720.0),2/3.0,1)
+ window.content_scale_factor=minf(1,usual*[0.8,1.0,1.25][pilot.size])
+ # In the garage and the shop the craft stands in the middle of the space beside the panel.
+ if stage and stage.garage:stage.cam.h_offset=4.15*window.content_scale_factor
+
+# Adds an element in its place on a screen of 1280x720. On any other screen it keeps the distance to the side it holds on to.
+# A background (reach) that touches an edge goes on to the edge of the real screen.
+func place(item,rect,reach=false):
+ var free=page==ui or page==top
+ # The left and right edges of a phone have rounded corners and the camera.
+ var hold=Vector2(side.x if desk else 0.5,side.y) if free else Vector2.ZERO
+ for i in 2:
+  var full=[1280.0,720.0][i]
+  var near=free and reach and rect.position[i]<=0
+  var far=free and reach and rect.end[i]>=full
+  item.set_anchor_and_offset(i+2,1.0 if far else hold[i],0.0 if far else rect.end[i]-hold[i]*full)
+  item.set_anchor_and_offset(i,0.0 if near else hold[i],0.0 if near else rect.position[i]-hold[i]*full)
+ page.add_child(item)
+
 func box(rect,color):
- if rect.size.x==1280:
-  rect.position.x-=margin.x
-  rect.size.x+=margin.x*2
- if rect.size.y==720:
-  rect.position.y-=margin.y
-  rect.size.y+=margin.y*2
  var bg=ColorRect.new()
- bg.position=rect.position
- bg.size=rect.size
  bg.color=color
  bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
- page.add_child(bg)
+ place(bg,rect,true)
  return bg
 
 func art(name,rect=Rect2(0,0,1280,720)):
- if rect.size==Vector2(1280,720):rect=Rect2(-margin,Vector2(1280,720)+margin*2)
  var image=TextureRect.new()
  image.texture=load("res://art/"+name+".png")
  image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
  image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
- image.position=rect.position
- image.size=rect.size
  image.mouse_filter=Control.MOUSE_FILTER_IGNORE
- ui.add_child(image)
+ place(image,rect,true)
+ return image
 
 func label(text,x,y,w,size=22,color=Color.WHITE,align=0,bold=false):
  var l=Label.new()
  l.text=str(text)
- l.position=Vector2(x,y)
- l.size=Vector2(w,size*1.35)
  l.horizontal_alignment=align
  l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  l.add_theme_font_override("font",heavy if bold else font)
@@ -239,14 +284,12 @@ func label(text,x,y,w,size=22,color=Color.WHITE,align=0,bold=false):
  l.add_theme_color_override("font_shadow_color",Color("000814a0"))
  l.add_theme_constant_override("shadow_offset_y",2)
  l.mouse_filter=Control.MOUSE_FILTER_IGNORE
- page.add_child(l)
+ place(l,Rect2(x,y,w,size*1.35))
  return l
 
 func button(title,x,y,w,h,action,color=DARK,size=19):
  var b=Button.new()
  b.text=title
- b.position=Vector2(x,y)
- b.size=Vector2(w,h)
  b.focus_mode=Control.FOCUS_NONE
  b.add_theme_font_override("font",font)
  b.add_theme_font_size_override("font_size",size)
@@ -259,7 +302,7 @@ func button(title,x,y,w,h,action,color=DARK,size=19):
   style.border_color=Color("ffffff42")
   b.add_theme_stylebox_override(state,style)
  b.pressed.connect(action)
- page.add_child(b)
+ place(b,Rect2(x,y,w,h))
  return b
 
 func clock(t):
@@ -290,7 +333,8 @@ func home():
  save()
  art("title")
  box(Rect2(0,0,1280,720),Color("00122528"))
- box(Rect2(-margin.x,0,484+margin.x,720),Color("0209198d"))
+ side.x=0
+ box(Rect2(0,0,484,720),Color("0209198d"))
  box(Rect2(74,54,9,20),BLUE)
  label("SLASH3RSS    /    2027",96,51,360,18,Color.WHITE,0,true)
  var name=Loader.logo(heavy,84,390)
@@ -302,17 +346,23 @@ func home():
  button(tr("MAPA KARIERY")+"    •    %d / 27"%career_stars(),74,492,345,52,career)
  button("GARAŻ",74,553,168,52,garage)
  button("SKLEP",251,553,168,52,shop)
+ side=Vector2(1,0)
  box(Rect2(868,38,160,49),DARK)
  label(money(pilot.credits),868,49,160,20,GOLD,1)
  button("USTAWIENIA",1038,38,185,49,settings)
+ side=Vector2(0,1)
  box(Rect2(0,634,1280,86),Color("04101ce0"))
  label(tr(catalog.tracks[pilot.track].name).to_upper()+"    /    "+catalog.fleet[pilot.model].name.to_upper(),74,658,640,21,Color.WHITE,0,true)
+ side.x=1
  label(tr("NAJLEPSZE OKRĄŻENIE")+"     "+clock(pilot.best.get(pilot.track)),730,662,477,18,ICE,2)
 
+# What a screen adds next stands at the right end of the heading.
 func heading(name):
+ side=Vector2.ZERO
  box(Rect2(0,0,1280,90),Color("041220ef"))
  button("‹    MENU",56,19,152,52,home)
  label(name,239,24,750,31,Color.WHITE,0,true)
+ side.x=1
 
 func career():
  clear("career")
@@ -321,21 +371,26 @@ func career():
  heading("MAPA KARIERY")
  label("%d / 27   ★"%career_stars(),925,24,283,28,GOLD,2)
  var coords=[[10,70],[16,34],[28,50],[40,28],[48,64],[59,43],[70,72],[78,42],[89,23]]
- var path=Line2D.new()
- path.width=4
- path.default_color=Color("affaffbb")
- ui.add_child(path)
+ var path=Control.new()
+ path.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ place(path,Rect2(0,0,1280,720),true)
+ var stops=[]
+ path.draw.connect(func():path.draw_polyline(PackedVector2Array(stops.map(func(b):return b.get_rect().get_center())),Color("affaffbb"),4,true))
  for i in 9:
+  # Spread over the whole map.
+  side=Vector2(coords[i][0],coords[i][1])/100
   var p=Vector2(12.8*coords[i][0],84+coords[i][1]*5.85)
-  path.add_point(p)
   var locked=i>0 and pilot.stars[i-1]==0
   var b=button("0%d"%(i+1),p.x-36,p.y-31,72,62,choose.bind(i),DEEP if i==pilot.track else DARK,23)
   b.disabled=locked
+  stops.append(b)
   if not locked:label(medals(pilot.stars[i]),p.x-70,p.y+31,140,21,GOLD,1)
  var route=catalog.tracks[pilot.track]
+ side=Vector2(0,1)
  box(Rect2(0,590,1280,130),Color("04101cf5"))
  label(tr(route.name).to_upper(),66,610,720,30,Color.WHITE,0,true)
  label(tr(route.tag)+"    /    "+tr("%.2f km    /    %d pól")%[route.length/1000,route.pads.size()],66,660,690,19,ICE)
+ side.x=1
  button("START WYŚCIGU   »",875,622,324,64,begin.bind("race"),DEEP,22)
 
 func choose(i):
@@ -345,11 +400,15 @@ func choose(i):
 
 func events():
  clear("events")
- art("events",Rect2(-margin.x,90,1280+margin.x*2,503))
+ side.y=0
+ # The picture grows with the space between the heading and the lower part.
+ art("events",Rect2(0,90,1280,503)).set_anchor_and_offset(SIDE_BOTTOM,1,-127)
  heading(tr("WYZWANIA")+"    •    %d / 54"%points())
  label(catalog.tracks[pilot.track].name,770,27,415,23,ICE,2)
+ side=Vector2(0.5,1)
  box(Rect2(0,421,1280,299),Color("061422ee"))
  for i in 2:
+  side.x=0.25+0.5*i
   var x=65+635*i
   var mode=["knockout","rush"][i]
   label(tr(MODES[mode]).to_upper(),x,451,550,31,Color.WHITE,0,true)
@@ -364,6 +423,8 @@ func showcase(i):
  add_child(stage)
  stage.showcase(i,Color(catalog.paints[cfg.paint]),Color(catalog.engines[cfg.engine].color))
  stage.adapt(pilot)
+ fit()
+ side.y=1
  label("PRZECIĄGNIJ, ABY OBRÓCIĆ",72,631,634,17,ICE,1)
 
 func shop():
@@ -373,7 +434,8 @@ func shop():
  showcase(shelf)
  heading("SKLEP")
  label(money(pilot.credits),925,24,283,28,GOLD,2)
- box(Rect2(770,114,464,558),DARK)
+ side.y=0.5
+ hud.panel=box(Rect2(770,114,464,558),DARK)
  button("‹",792,139,56,50,browse.bind(-1))
  button("›",1159,139,56,50,browse.bind(1))
  label(craft.name.to_upper(),841,135,322,26,Color.WHITE,1,true)
@@ -419,7 +481,8 @@ func garage():
  showcase(pilot.model)
  heading("GARAŻ")
  button(tr("SKLEP")+"    /    "+money(pilot.credits),925,19,299,52,shop)
- box(Rect2(770,114,464,558),DARK)
+ side.y=0.5
+ hud.panel=box(Rect2(770,114,464,558),DARK)
  button("‹",792,139,56,50,cycle.bind(-1))
  button("›",1159,139,56,50,cycle.bind(1))
  label(catalog.fleet[pilot.model].name.to_upper(),841,142,322,26,Color.WHITE,1,true)
@@ -452,6 +515,7 @@ func change_engine():
  var n=(cfg.engine+1)%catalog.engines.size()
  if catalog.engines[n].cost>points():
   if cfg.engine==0:
+   side=Vector2(0.5,1)
    label("Zdobądź medal w wyzwaniach",68,565,634,22,GOLD,1)
    return
   n=0
@@ -477,7 +541,7 @@ func show_motion():
  var g=gravity()
  var live=pilot.motion and g.length()>0.45
  var axis=steering(g) if live else 0
- hud.steer.position.x=630+axis*235
+ hud.steer.position.x=242+axis*235
  hud.steer.color=ICE if live else Color("678498")
  hud.readout.text="PROSTO" if abs(axis)<0.02 else (tr("LEWO" if axis<0 else "PRAWO")+"   %d%%"%roundi(abs(axis)*100))
  if not live:hud.readout.text="BRAK SYGNAŁU" if pilot.motion else "STRZAŁKI"
@@ -490,8 +554,11 @@ func settings():
  box(Rect2(196,25,888,670),DARK)
  label("USTAWIENIA",260,43,500,34,Color.WHITE,0,true)
  for i in 2:button(["POLSKI","ENGLISH"][i],774+i*125,40,120,48,choose_language.bind(["pl","en"][i]),DEEP if pilot.language==["pl","en"][i] else DARK,17)
- for i in 3:button(["STEROWANIE","DŹWIĘK","GRAFIKA"][i],260+i*257,102,245,54,open_tab.bind(i),DEEP if tab==i else DARK)
- [controls,volumes,graphics][tab].call()
+ var tabs=["STEROWANIE","DŹWIĘK","GRAFIKA"]
+ if desk:tabs.append("EKRAN")
+ var w=771.0/tabs.size()
+ for i in tabs.size():button(tabs[i],260+i*w,102,w-12,54,open_tab.bind(i),DEEP if tab==i else DARK)
+ [controls,volumes,graphics,display][tab].call()
  button("WRÓĆ",260,612,759,62,back,DEEP)
 
 func choose_language(language):
@@ -513,9 +580,10 @@ func controls():
  button("ODWRÓĆ KIERUNEK",632,252,387,54,invert_tilt).disabled=not pilot.motion
  label("L",312,328,45,24,ICE,1)
  label("P",924,328,45,24,ICE,1)
- box(Rect2(388,341,504,6),Color("435a71"))
- box(Rect2(638,331,4,26),Color.WHITE)
- hud.steer=box(Rect2(630,334,20,20),ICE)
+ page=box(Rect2(388,341,504,6),Color("435a71"))
+ box(Rect2(250,-10,4,26),Color.WHITE)
+ hud.steer=box(Rect2(242,-7,20,20),ICE)
+ page=ui
  hud.readout=label("",294,361,694,18,ICE,1)
  button("USTAW ŚRODEK",260,402,759,54,calibrate).disabled=not pilot.motion
  label("CZUŁOŚĆ",260,484,155,17,ICE)
@@ -532,8 +600,6 @@ func slider(title,key,y):
  label(title,260,y,500,22,ICE)
  var value=label("%d%%"%pilot[key],819,y,200,22,Color.WHITE,2)
  var bar=HSlider.new()
- bar.position=Vector2(260,y+42)
- bar.size=Vector2(759,60)
  bar.step=5
  bar.value=pilot[key]
  bar.focus_mode=Control.FOCUS_NONE
@@ -556,7 +622,7 @@ func slider(title,key,y):
  bar.value_changed.connect(func(level):
   volume(level,key)
   value.text="%d%%"%level)
- ui.add_child(bar)
+ place(bar,Rect2(260,y+42,759,60))
  return bar
 
 func graphics():
@@ -566,6 +632,28 @@ func graphics():
   var w=437.0/row[2].size()
   label(row[0],260,y+13,320,18)
   for n in row[2].size():button(row[2][n],590+n*w,y,w-8,52,quality.bind(row[1],n),DEEP if pilot[row[1]]==n else DARK)
+
+func display():
+ var list=resolutions()
+ var now=list.find_custom(func(size):return size.y==pilot.frame[1]) if pilot.full else list.find(get_window().size)
+ if now<0 and pilot.full:now=list.size()-1
+ choice("TRYB WYŚWIETLANIA",184,["OKNO","PEŁNY EKRAN"],pilot.full,func(i):
+  pilot.full=i
+  arrange())
+ choice("ROZDZIELCZOŚĆ",324,list.map(func(size):return "%d × %d"%[size.x,size.y]),now,func(i):
+  pilot.frame[pilot.full]=list[i].y
+  arrange())
+ choice("ROZMIAR INTERFEJSU",464,["MAŁY","ŚREDNI","DUŻY"],pilot.size,func(i):
+  pilot.size=i
+  adapt())
+
+func choice(title,y,names,now,pick):
+ label(title,260,y,500,18,ICE)
+ var w=767.0/maxi(1,names.size())
+ for i in names.size():
+  button(names[i],260+i*w,y+34,w-8,54,func():
+   pick.call(i)
+   settings(),DEEP if i==now else DARK)
 
 func quality(key,value):
  pilot[key]=value
@@ -619,6 +707,7 @@ func begin(mode):
  clear("loading")
  var track=catalog.tracks[index]
  var splash=Loader.new(font,heavy,track,MODES[mode])
+ splash.wide=desk
  cover.add_child(splash)
  await get_tree().process_frame
  var paths=["res://art/track%d.glb"%index,"res://art/%s.png"%["alps","canyon","city"][int(track.zone)]]
@@ -652,19 +741,28 @@ func begin(mode):
 
 func build_hud():
  if not loading:engine.play()
+ side=Vector2.ZERO
  box(Rect2(52,30,270,87),Color("031023cf"))
  hud.place=label("",71,43,235,20,ICE)
  hud.lap=label("",71,76,237,19)
- hud.time=label("",425,38,430,33,Color.WHITE,1,true)
- hud.msg=label("",240,206,800,39,Color.WHITE,1,true)
- hud.info=label("",317,513,646,21,ICE,1)
- hud.speed=label("",917,464,286,42,Color.WHITE,2,true)
- box(Rect2(968,537,235,11),Color("051120c8"))
- hud.energy=box(Rect2(968,537,235,11),ICE)
+ side.x=1
  button("CAM",1011,38,93,61,camera)
  button("II",1117,38,84,61,pause)
+ side.x=0.5
+ hud.time=label("",425,38,430,33,Color.WHITE,1,true)
+ side.y=0.5
+ hud.msg=label("",240,206,800,39,Color.WHITE,1,true)
+ side.y=1
+ hud.info=label("",317,513,646,21,ICE,1)
+ side.x=1
+ # Without buttons for the thumbs there is room in the corner.
+ var low=0 if touch else 120
+ hud.speed=label("",917,464+low,286,42,Color.WHITE,2,true)
+ box(Rect2(968,537+low,235,11),Color("051120c8"))
+ hud.energy=box(Rect2(968,537+low,235,11),ICE)
  if touch:
   for i in 4:
+   side.x=int(i>1)
    var key=["left","right","brake","turbo"][i]
    var b=button(["‹","›","HAMUJ","»"][i],[65,220,912,1067][i],578,142,102,func():pass,Color(DEEP,0.92) if i==3 else Color("061225c9"),22 if i==2 else 44)
    b.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -678,16 +776,16 @@ func build_hud():
   bounds=bounds.expand(pts[-1])
  hud.map_scale=165/max(bounds.size.x,bounds.size.y)
  hud.center=bounds.get_center()
- map.position=Vector2(185,454 if touch else 565)
  map.width=4
  map.default_color=Color("dfedffcf")
  for pt in pts:map.add_point((pt-hud.center)*hud.map_scale)
  map.add_point(map.points[0])
- ui.add_child(map)
- hud.map=map
+ side.x=0
+ hud.map=Control.new()
+ place(hud.map,Rect2(185,454 if touch else 565,0,0))
+ hud.map.add_child(map)
  hud.pins=Node2D.new()
- ui.add_child(hud.pins)
- hud.pins.position=map.position
+ hud.map.add_child(hud.pins)
  hud.pins.draw.connect(draw_pins)
  update_hud(pilot.motion and gravity().length()>0.45)
 
@@ -822,6 +920,7 @@ func online():
  heading("GRA ONLINE")
  hud.state=label("",690,28,534,18,GOLD,2)
  hud.view=[link.me!=null,link.room!=null]
+ side=Vector2(0.5,0.5)
  if link.me:
   for x in [56,650]:box(Rect2(x,110,574,586),DARK)
   # The keyboard of a phone hides the lower half, so everything to type is at the top.
@@ -838,7 +937,7 @@ func online():
  # News from the server fill this part again. What is being typed stays.
  hud.live=Control.new()
  hud.live.mouse_filter=Control.MOUSE_FILTER_IGNORE
- ui.add_child(hud.live)
+ place(hud.live,Rect2())
  if link.status=="off":link.open()
  fill()
 
@@ -931,8 +1030,6 @@ func field(text,hint,x,y,w,limit,action):
  f.text=text
  f.placeholder_text=hint
  f.max_length=limit
- f.position=Vector2(x,y)
- f.size=Vector2(w,52)
  f.select_all_on_focus=true
  f.add_theme_font_override("font",font)
  f.add_theme_font_size_override("font_size",20)
@@ -946,7 +1043,7 @@ func field(text,hint,x,y,w,limit,action):
   style.content_margin_left=14
   f.add_theme_stylebox_override(state,style)
  f.text_submitted.connect(func(_text):action.call())
- page.add_child(f)
+ place(f,Rect2(x,y,w,52))
  return f
 
 # A name chosen by a player: cut when too long, never translated.
@@ -1012,7 +1109,9 @@ func cards():
   card=null
   return
  card=Control.new()
- top.add_child(card)
+ page=top
+ side=Vector2(0.5,0)
+ place(card,Rect2())
  page=card
  box(Rect2(330,96,620,164),Color("0b1c3af7")).mouse_filter=Control.MOUSE_FILTER_STOP
  label(tr("%s zaprasza do wyścigu")%link.invite.name,350,112,580,22,Color.WHITE,1)
@@ -1055,18 +1154,18 @@ func _input(e):
  if loading:return
  if e is InputEventMouseButton and e.pressed:
   var typing=get_viewport().gui_get_focus_owner()
-  if typing and not typing.get_global_rect().has_point(e.position-margin):typing.release_focus()
+  if typing and not typing.get_global_rect().has_point(e.position):typing.release_focus()
  if e is InputEventKey and e.pressed and not e.echo:
   if e.keycode==KEY_ESCAPE or e.keycode==KEY_P:back()
   elif screen=="home" and e.keycode==KEY_ENTER:begin("race")
   elif screen=="driving" and e.keycode==KEY_C:camera()
- if screen in ["garage","shop"] and e is InputEventMouseMotion and e.button_mask and e.position.x<760:
+ if screen in ["garage","shop"] and e is InputEventMouseMotion and e.button_mask and e.position.x<hud.panel.position.x-10:
   preview_angle+=e.relative.x*0.012
  if screen=="driving" and touch and e is InputEventScreenTouch:
   fingers.erase(e.index)
   if e.pressed:
    for k in ["left","right","brake","turbo"]:
-    if hud[k].visible and hud[k].get_rect().has_point(e.position-margin):fingers[e.index]=k
+    if hud[k].visible and hud[k].get_rect().has_point(e.position):fingers[e.index]=k
 
 func _process(dt):
  if meter.visible:meter.text="%d FPS"%Engine.get_frames_per_second()

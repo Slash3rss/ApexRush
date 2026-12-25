@@ -1,10 +1,14 @@
 extends Node3D
 
+const City=preload("res://city.gd")
+const Canyon=preload("res://canyon.gd")
+const Alps=preload("res://alps.gd")
+
 # Light of every zone after the title picture. The last row is the garage.
 const LOOKS=[
  {"art":"alps","sun":Color("ffc788"),"power":2.6,"height":0.44,"shade":Color("8fb0c4"),"fill":0.5,"fog":Color("6d8a9c"),"haze":0.0011,"tint":Color("d9e0de"),"richness":0.42,"glow":Color("ffcf9a"),"exposure":0.82},
  {"art":"canyon","sun":Color("ffb066"),"power":2.6,"height":0.4,"shade":Color("8d9db4"),"fill":0.5,"fog":Color("94705f"),"haze":0.0011,"tint":Color("b9b4b0"),"richness":0.75,"glow":Color("ffae62"),"exposure":0.95},
- {"art":"city","sun":Color("9cc4e6"),"power":0.6,"height":0.8,"shade":Color("7fa0bd"),"fill":0.5,"fog":Color("13283c"),"haze":0.0016,"tint":Color("c4ccd0"),"richness":0.8,"glow":Color("000000"),"exposure":1.0},
+ {"art":"city","sun":Color("9cc4e6"),"power":0.6,"height":0.8,"shade":Color("7fa0bd"),"fill":0.5,"fog":Color("1a2350"),"haze":0.0014,"tint":Color("c4ccd0"),"richness":0.8,"glow":Color("000000"),"exposure":1.0},
  {"art":"alps","sun":Color("ffdfba"),"power":1.35,"height":0.9,"shade":Color("93b4c8"),"fill":0.75,"fog":Color("000000"),"haze":0.0,"tint":Color("cbd6d8"),"richness":0.5,"glow":Color("ffcf9a"),"exposure":1.0}
 ]
 # The blue of slash3rss.dev.
@@ -19,6 +23,7 @@ var gate
 var sun=DirectionalLight3D.new()
 var flame=OmniLight3D.new()
 var jets=[]
+var rotors=[]
 var garage=false
 var close=false
 
@@ -116,7 +121,27 @@ func make_ship(model,color,exhaust,player=false):
   flame.omni_range=7
  return hull
 
-func build_track(index,night,forest):
+func coat(shader,values):
+ var skin=ShaderMaterial.new()
+ skin.shader=shader
+ for key in values:skin.set_shader_parameter(key,values[key])
+ return skin
+
+# Colours of the rock from the bottom up, for land.gdshader.
+func layers(colors):
+ var map=GradientTexture1D.new()
+ map.gradient=Gradient.new()
+ var at=PackedFloat32Array()
+ var list=PackedColorArray()
+ for i in colors.size():
+  # Every layer keeps its colour for most of its height.
+  at.append_array([(i+0.12)/colors.size(),(i+0.88)/colors.size()])
+  list.append_array([Color(colors[i]),Color(colors[i])])
+ map.gradient.offsets=at
+ map.gradient.colors=list
+ return map
+
+func build_track(index,night,forest,route):
  var track=load("res://art/track%d.glb"%index).instantiate()
  add_child(track)
  var road=ShaderMaterial.new()
@@ -124,6 +149,10 @@ func build_track(index,night,forest):
  road.set_shader_parameter("strip",Color("37cfff" if night else "61efff"))
  road.set_shader_parameter("kerb",BLUE)
  var signs=[]
+ var rough=load("res://art/rough.png")
+ var land
+ if forest:land=coat(preload("res://land.gdshader"),{"rough":rough,"rock":load("res://art/rock.png"),"layers":layers(["39434c","525d66","434e57","66717a","4a555e"]),"turn":190.0,"soil":Color("20291f"),"dust":Color("3c4836"),"snow":105.0,"facets":0.25})
+ elif not night:land=coat(preload("res://land.gdshader"),{"rough":rough,"rock":load("res://art/rock.png"),"layers":layers(["6e3325","8f4630","5c2a20","a65a3c","7a3a29","b87250","86402c","60291f","9c5136"]),"turn":170.0,"soil":Color("7e412c"),"dust":Color("a96a48")})
  for part in track.find_children("*","MeshInstance3D",true,false):
   var mat=part.mesh.surface_get_material(0)
   # Only the asphalt is both textured and metallic.
@@ -139,10 +168,19 @@ func build_track(index,night,forest):
    skin.set_shader_parameter("accent",BLUE)
    part.material_override=skin
    if mat.albedo_texture.get_width()==1024:signs.append(part)
-  elif mat.albedo_color.r>0.95 and mat.albedo_color.b<0.15:mat.albedo_color=BLUE
-  elif part.mesh.get_aabb().size.x>4000:
-   mat.albedo_color=Color("16323f")
-   mat.roughness=0.2
+  elif mat.vertex_color_use_as_albedo:part.material_override=land
+  elif mat.albedo_color==Color("e9eff5"):
+   if part.get_parent() not in rotors and part.get_parent().get_child_count()==4:rotors.append(part.get_parent())
+  elif part.mesh.surface_get_format(0)&Mesh.ARRAY_FORMAT_TEX_UV2:
+   if mat.shading_mode==BaseMaterial3D.SHADING_MODE_UNSHADED:
+    if mat.albedo_color.r>0.95 and mat.albedo_color.b<0.15:mat.albedo_color=BLUE
+    continue
+   var paint=BLUE if mat.albedo_color.r>0.95 and mat.albedo_color.b<0.15 else mat.albedo_color
+   part.material_override=coat(preload("res://steel.gdshader"),{"rough":rough,"paint":paint,"lamp":Color("37cfff" if night else "61efff"),"metal":0.0 if paint.b>0.85 else 0.45})
+  elif part.mesh.get_aabb().size.x>4000 and night:
+   part.material_override=ShaderMaterial.new()
+   part.material_override.shader=preload("res://streets.gdshader")
+  elif part.mesh.get_aabb().size.x>4000:part.material_override=coat(preload("res://water.gdshader"),{"slope":load("res://art/wave.png"),"deep":Color("123642")})
  # The start and every second sign over the road carry the name of the game, the others the route.
  for i in signs.size():
   if i>0 and i%2==0:continue
@@ -159,26 +197,19 @@ func build_track(index,night,forest):
  for i in groups.size():
   var src=track.find_child("Scatter%d"%i,true,false)
   if not src:continue
-  var copies=MultiMeshInstance3D.new()
-  var m=MultiMesh.new()
-  m.transform_format=MultiMesh.TRANSFORM_3D
-  m.mesh=src.mesh
-  if forest:m.mesh.surface_get_material(0).albedo_color=Color(0.4,0.4,0.4)
-  var a=groups[i]
-  m.instance_count=int(a.size()/16.0)
-  for n in m.instance_count:
-   var j=16*n
-   var axes=Basis(Vector3(a[j],a[j+1],a[j+2]),Vector3(a[j+4],a[j+5],a[j+6]),Vector3(a[j+8],a[j+9],a[j+10]))
-   m.set_instance_transform(n,Transform3D(axes,Vector3(a[j+12],a[j+13],a[j+14])))
-  copies.multimesh=m
-  copies.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-  add_child(copies)
+  if night:City.new().build(self,groups[i],route)
+  elif forest:Alps.new().build(self,groups[i])
+  else:Canyon.new().build(self,groups[i],land)
   src.hide()
+
+# The wind turbines turn.
+func _process(dt):
+ for rotor in rotors:rotor.rotate_object_local(Vector3.BACK,dt*0.63)
 
 func play(r,index,model,color,exhaust,record):
  var zone=int(r.track.zone)
  setup(LOOKS[zone],-r.frame(0).basis.z)
- build_track(index,zone==2,zone==0)
+ build_track(index,zone==2,zone==0,r.track)
  pilot=make_ship(model,color,exhaust,true)
  for i in r.rivals.size():
   var look=r.rivals[i].get("look",[(model+1+i)%fleet.size(),Color(["00deff","ffcc31","fa2461","72f441","8750ff"][i]),Color("75ecff"),""])
@@ -193,7 +224,11 @@ func play(r,index,model,color,exhaust,record):
   tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
   tint.albedo_color=Color(0.2,0.94,1,0.28)
   tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-  for mesh in ghost.find_children("*","MeshInstance3D",true,false):mesh.material_override=tint
+  for mesh in ghost.find_children("*","MeshInstance3D",true,false):
+   mesh.material_override=tint
+   # The soft shadow under the craft is a flat square, which would shine here.
+   var own=mesh.mesh.surface_get_material(0)
+   mesh.visible=own==null or not own.transparency
  update_race(r,record)
 
 # The nick stays above the craft, in the same size from near and far.

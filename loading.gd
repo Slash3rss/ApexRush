@@ -13,6 +13,8 @@ var caption="URUCHAMIANIE"
 var elapsed=0.0
 var resources={}
 var started=0
+# A computer uses the whole width. A phone keeps clear of its corners.
+var wide=false
 
 func _init(face,display,route=null,kind=""):
  font=face
@@ -67,7 +69,7 @@ func _draw():
   var a=Color(shade,0.88)
   var b=Color(shade,0.0)
   draw_polygon(corners,PackedColorArray([a,b,b,a] if i==0 else [b,b,a,a]))
- draw_set_transform(Vector2(origin.x*0.32,origin.y))
+ draw_set_transform(Vector2(0.0 if wide else origin.x*0.32,origin.y))
  for i in 3:
   var edge=Vector2(80+12*i,72)
   draw_line(edge,edge+Vector2(9,-20),BLUE,7,true)
@@ -87,11 +89,11 @@ func _draw():
  else:
   draw_logo(72,316,92,480)
   text_at(tr("MISTRZOSTWA ŚCIGACZY"),86,470,19,ICE)
- draw_set_transform(origin)
+ draw_set_transform(Vector2(0.0 if wide else origin.x,size.y-720))
  text_at(tr(caption),77,607,18)
+ var width=size.x-156 if wide else 1124.0
  var percent="%d%%"%floori(progress*100)
- text_at(percent,1201-font.get_string_size(percent,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x,607,22,ICE)
- var width=1124.0
+ text_at(percent,77+width-font.get_string_size(percent,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x,607,22,ICE)
  draw_rect(Rect2(78,630,width,6),Color("8da5bc65"))
  draw_rect(Rect2(78,630,width*progress,6),BLUE)
  for i in range(1,10):

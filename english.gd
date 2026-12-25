@@ -32,6 +32,8 @@ const TEXTS={
  "Silnik":"Engine","Przyczepność":"Grip","Kondensator":"Capacitor","NAPĘD":"DRIVE","ZAPISZ I WRÓĆ":"SAVE AND GO BACK","Zdobądź medal w wyzwaniach":"Win a medal in the challenges",
  # Settings
  "STEROWANIE":"CONTROLS","DŹWIĘK":"SOUND","GRAFIKA":"GRAPHICS","WRÓĆ":"BACK",
+ "EKRAN":"DISPLAY","TRYB WYŚWIETLANIA":"DISPLAY MODE","OKNO":"WINDOW","PEŁNY EKRAN":"FULL SCREEN","ROZDZIELCZOŚĆ":"RESOLUTION",
+ "ROZMIAR INTERFEJSU":"INTERFACE SIZE","MAŁY":"SMALL","ŚREDNI":"MEDIUM","DUŻY":"LARGE",
  "ROZDZIELCZOŚĆ 3D":"3D RESOLUTION","CIENIE":"SHADOWS","WYGŁADZANIE KRAWĘDZI":"EDGE SMOOTHING","POŚWIATA ŚWIATEŁ":"LIGHT GLOW","LIMIT FPS":"FPS LIMIT","LICZNIK FPS":"FPS COUNTER",
  "WYŁ.":"OFF","WŁ.":"ON","NISKIE":"LOW","WYSOKIE":"HIGH","BRAK":"NONE",
  "Opuść krawędź telefonu po stronie, w którą chcesz skręcić.":"Lower the edge of the phone on the side you want to turn to.",

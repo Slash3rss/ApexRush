@@ -16,6 +16,7 @@ func player():
  root.add_child(view)
  var main=load("res://main.tscn").instantiate()
  main.testing=true
+ main.desk=false
  main.touch=true
  main.link.address=address
  view.add_child(main)

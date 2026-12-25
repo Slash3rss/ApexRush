@@ -1,6 +1,6 @@
 # godot --headless -s tests/check.gd            rules, screens in both languages and one full race on every track
 # godot -s tests/check.gd -- --screens          the same, with screenshots in ../preview
-# Add --menus, --races or --english to run only that part.
+# Add --menus, --races, --english or --desk to run only that part.
 extends SceneTree
 
 # Words that are the same in both languages, and words of fonts and nodes.
@@ -112,6 +112,8 @@ func covered(id):
 func run():
  app=load("res://main.tscn").instantiate()
  app.testing=true
+ # All parts but the last one play on a phone.
+ app.desk=false
  root.add_child(app)
  await covered("boot")
  app.set_process(false)
@@ -119,6 +121,7 @@ func run():
  var parts=Array(OS.get_cmdline_user_args()).filter(func(arg):return arg!="--screens")
  if parts.is_empty() or "--menus" in parts:
   tilt()
+  numbers()
   shop()
   sound()
   graphics()
@@ -128,6 +131,7 @@ func run():
  if parts.is_empty() or "--english" in parts:
   await english()
   await modes()
+ if parts.is_empty() or "--desk" in parts:await desk()
  app.clear("finished")
  app.game=null
  app.engine.stream=null
@@ -169,6 +173,42 @@ func tilt():
  expect(not app.pilot.portrait and app.steering(app.gravity())==0,"centre on screen axes")
  app.pilot.neutral=0.0
  Input.set_gravity(Vector3.ZERO)
+
+# The number of every craft lies on its hull: in the middle, whole, not covered and not hanging in the air.
+func numbers():
+ for i in app.catalog.fleet.size():
+  var craft=load("res://art/ship%d.glb"%i).instantiate()
+  root.add_child(craft)
+  var parts=craft.find_child("Hull",true,false).find_children("*","MeshInstance3D",true,false)
+  var plates=parts.filter(func(part):return part.mesh.surface_get_material(0).transparency)
+  expect(plates.size()==1,"craft %d has one number"%i)
+  var picture=plates[0].mesh.surface_get_material(0).albedo_texture.get_image()
+  if picture.is_compressed():picture.decompress()
+  var size=Vector2(picture.get_size())
+  var ink=Rect2(picture.get_used_rect())
+  expect((ink.get_center()/size-Vector2(0.5,0.5)).length()<0.03,"the number of craft %d is in the middle of its picture, not at %s"%[i,ink.get_center()/size])
+  expect(Rect2(Vector2.ONE,size-Vector2.ONE*2).encloses(ink),"no digit of craft %d is cut"%i)
+  var film=plates[0].global_transform*plates[0].mesh.get_faces()
+  var area=AABB(film[0],Vector3.ZERO)
+  for p in film:area=area.expand(p)
+  expect(absf(area.get_center().x)<0.005,"the number of craft %d is in the middle of the hull"%i)
+  var below=[]
+  for part in parts:
+   if part==plates[0]:continue
+   var faces=part.global_transform*part.mesh.get_faces()
+   for n in range(0,faces.size(),3):
+    var box=AABB(faces[n],Vector3.ZERO).expand(faces[n+1]).expand(faces[n+2])
+    if box.position.x<area.end.x and box.end.x>area.position.x and box.position.z<area.end.z and box.end.z>area.position.z:below.append([faces[n],faces[n+1],faces[n+2]])
+  var worst=0.0
+  for n in range(0,film.size(),maxi(3,film.size()/120*3)):
+   for p in [film[n],(film[n]+film[n+1]+film[n+2])/3]:
+    var top=-9.0
+    for face in below:
+     var hit=Geometry3D.ray_intersects_triangle(Vector3(p.x,5,p.z),Vector3.DOWN,face[0],face[1],face[2])
+     if hit:top=maxf(top,hit.y)
+    worst=maxf(worst,absf(p.y-top-0.015))
+  expect(worst<0.03,"the number of craft %d lies on the hull, off by %.2f"%[i,worst])
+  craft.free()
 
 func shop():
  var p=app.pilot
@@ -290,6 +330,7 @@ func races():
   var wet=app.stage.find_children("*","MeshInstance3D",true,false).filter(func(part):return part.material_override is ShaderMaterial and part.material_override.shader.resource_path=="res://road.gdshader")
   expect(wet.size()==32,"track %d has a wet road in all 32 sections, not %d"%[i,wet.size()])
   signs(i)
+  scenery(i)
   if i%3==0:
    app.countdown=0
    app._process(0.1)
@@ -315,6 +356,60 @@ func races():
   app.home()
   await process_frame
 
+# Buildings, rocks, trees and posts have the detailed materials, and nothing stands in the way of the craft.
+# Without a window the copies have no places, so only a run with --screens sees what stands on the road.
+func scenery(track):
+ var stage=app.stage
+ var road=app.catalog.tracks[track].samples
+ var near={}
+ for p in road:
+  var cell=Vector2i(floori(p[0]/64),floori(p[2]/64))
+  if cell not in near:near[cell]=[]
+  near[cell].append(Vector3(p[0],p[1],p[2]))
+ var copies={}
+ var blocked=0
+ for part in stage.find_children("*","MultiMeshInstance3D",true,false):
+  var m=part.multimesh
+  var skin=part.material_override
+  expect(skin is ShaderMaterial,"scenery of track %d has its own shader"%track)
+  if not skin is ShaderMaterial:continue
+  var kind=skin.shader.resource_path.get_file().get_basename()
+  copies[kind]=copies.get(kind,0)+m.instance_count
+  var box=m.mesh.get_aabb()
+  # A rock is much wider at its foot than beside the road, so its box is only the first guess.
+  var shape=m.mesh.generate_triangle_mesh() if kind=="land" else null
+  for n in m.instance_count:
+   var pose=m.get_instance_transform(n)
+   var middle=pose*box.get_center()
+   var half=Vector3(pose.basis.x.length()*box.size.x,pose.basis.y.length()*box.size.y,pose.basis.z.length()*box.size.z)/2
+   for a in [-1,0,1]:
+    for b in [-1,0,1]:
+     for p in near.get(Vector2i(floori(middle.x/64)+a,floori(middle.z/64)+b),[]):
+      # Below the deck of the road and high above it there is room.
+      if middle.y+half.y<p.y-9 or middle.y-half.y>p.y+22:continue
+      var off=(p-middle)*Basis(pose.basis.x.normalized(),pose.basis.y.normalized(),pose.basis.z.normalized())
+      if Vector2(maxf(0,absf(off.x)-half.x),maxf(0,absf(off.z)-half.z)).length()>=14:continue
+      var back=pose.affine_inverse()
+      if shape==null or range(12).any(func(k):return shape.intersect_segment(back*p,back*(p+Vector3(14,0,0).rotated(Vector3.UP,k*TAU/12)))):blocked+=1
+ expect(blocked==0,"nothing stands on track %d, not %d parts"%[track,blocked])
+ var skins={}
+ for part in stage.find_children("*","MeshInstance3D",true,false):
+  var skin=part.get_active_material(0)
+  if skin is ShaderMaterial:
+   var kind=skin.shader.resource_path.get_file().get_basename()
+   skins[kind]=skins.get(kind,0)+1
+   if kind=="steel":expect(part.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]!=null,"posts of track %d know their size"%track)
+ expect(skins.get("steel",0)==128,"track %d has 128 groups of posts and barriers, not %d"%[track,skins.get("steel",0)])
+ match track/3:
+  0:
+   expect(copies.get("tree",0)>3000 and skins.get("land",0)==1 and skins.get("water",0)==1,"track %d has trees, hills and a lake: %s %s"%[track,copies,skins])
+   var before=stage.rotors.map(func(rotor):return rotor.basis)
+   stage.update_race(app.game,[])
+   stage._process(0.1)
+   expect(before.size()==18 and range(18).all(func(n):return not before[n].is_equal_approx(stage.rotors[n].basis)),"18 wind turbines turn on track %d"%track)
+  1:expect(copies.get("land",0)>100 and skins.get("land",0)==1,"track %d has rocks and desert: %s %s"%[track,copies,skins])
+  2:expect(copies.get("tower",0)>3000 and skins.get("streets",0)==1,"track %d has towers and streets: %s %s"%[track,copies,skins])
+
 func modes():
  app.pilot.track=8
  for mode in ["rush","solo","knockout"]:
@@ -334,6 +429,15 @@ func modes():
   look("the end of "+mode,forbidden)
   expect(app.pilot.credits>credits,mode+" pays")
   print("FINISH ",mode," ",app.game.time)
+ # The next time trial meets the ghost of the first one, without the flat square of its soft shadow.
+ await app.begin("solo")
+ var parts=app.stage.ghost.find_children("*","MeshInstance3D",true,false).filter(func(part):return part.visible)
+ expect(parts.size()>2,"the ghost has a body")
+ for part in parts:
+  var size=part.get_aabb().size
+  var box=[size.x,size.y,size.z]
+  box.sort()
+  expect(box[0]>0.02 or box[1]<2,"the ghost has no shining square")
 
 # The signs are repainted, and all but the ones with the route carry the name of the game.
 func signs(track):
@@ -431,3 +535,116 @@ func arrows():
  app._process(0.05)
  expect(app.hud.left.visible and app.hud.right.visible,"arrows return without a sensor")
  app.pilot.motion=false
+
+# A computer has a smaller interface than a phone. It holds on to the edges of a window of any size.
+func desk():
+ app.desk=true
+ app.touch=false
+ for screen in ["home","career","events","garage","shop","settings","online","race","pause"]:
+  if screen=="online":
+   app.link.set_process(false)
+   app.link.status="on"
+   app.link.me={"id":"K7MXQ2","name":"Nova","discord":false}
+   app.link.friends=[{"id":"A","name":"Kometa","state":"on"}]
+   app.link.room={"code":"AB7K","track":7,"state":"open","race":0,"grid":[],"players":[{"id":"K7MXQ2","name":"Nova","model":0,"paint":0,"here":true,"time":null}]}
+  if screen=="race":await app.begin("race")
+  else:app.call(screen)
+  # Width and height of the window, and the size of an element compared with a phone.
+  for window in [[1280,720,0.8],[1920,1080,2/3.0],[2560,1369,2/3.0],[3440,1440,2/3.0],[1024,768,1.0]]:
+   root.size=Vector2i(window[0],window[1])
+   app.fit()
+   await process_frame
+   await process_frame
+   var id="%s in a window of %d x %d"%[screen,window[0],window[1]]
+   expect(is_equal_approx(root.content_scale_factor,window[2]),"%s is smaller: %.2f"%[id,root.content_scale_factor])
+   inside(id)
+   if screen=="home":
+    var view=root.get_visible_rect().size
+    expect(is_equal_approx(button("»    START WYŚCIGU").position.x,74),"the menu keeps to the left edge: "+id)
+    expect(is_equal_approx(view.x-button("USTAWIENIA").get_rect().end.x,57),"the settings keep to the right edge: "+id)
+ app.link.room=null
+ app.link.me=null
+ app.link.status="off"
+ app.game=null
+ app.home()
+ await window()
+ app.desk=false
+ app.tab=0
+ app.settings()
+ expect(button("EKRAN")==null,"a phone has no window to set")
+ app.home()
+ root.content_scale_factor=1
+ root.size=Vector2i(1280,720)
+
+# The window, its resolution and the size of the interface.
+func window():
+ var sizes=func(full,monitor,desktop):
+  app.pilot.full=full
+  return app.resolutions(monitor,desktop).map(func(size):return "%dx%d"%[size.x,size.y])
+ for case in [
+  [0,Vector2i(2560,1440),Vector2i(2560,1392),["1280x720","1600x900","1920x1080"]],
+  [1,Vector2i(2560,1440),Vector2i(2560,1392),["1280x720","1600x900","1920x1080","2560x1440"]],
+  [0,Vector2i(1920,1080),Vector2i(1920,1032),["1280x720","1600x900"]],
+  [1,Vector2i(3440,1440),Vector2i(3440,1392),["1720x720","2150x900","2580x1080","3440x1440"]],
+  [1,Vector2i(1366,768),Vector2i(1366,728),["1280x720","1366x768"]],
+  [0,Vector2i(1080,1920),Vector2i(1080,1872),[]]]:
+  var found=sizes.call(case[0],case[1],case[2])
+  expect(found==case[3],"%s for %s, full %d: %s"%[case[3],case[1],case[0],found])
+ app.pilot.full=0
+ for lang in ["pl","en"]:
+  app.speak(lang)
+  app.tab=0
+  app.settings()
+  tap("EKRAN")
+  look("the window settings in "+lang,polish() if lang=="en" else {})
+ app.speak("pl")
+ root.size=Vector2i(1920,1080)
+ for row in [["MAŁY",8/15.0],["DUŻY",5/6.0],["ŚREDNI",2/3.0]]:
+  tap(row[0])
+  expect(is_equal_approx(root.content_scale_factor,row[1]),"%s interface: %.2f"%[row[0],root.content_scale_factor])
+ expect(app.pilot.size==1,"the save keeps the size of the interface")
+ if DisplayServer.get_name()=="headless":return
+ var monitor=DisplayServer.screen_get_size(root.current_screen)
+ tap("1600 × 900")
+ await process_frame
+ expect(root.size==Vector2i(1600,900) and root.mode==Window.MODE_WINDOWED,"a window of 1600x900, not %s"%root.size)
+ expect(chosen("1600 × 900") and not chosen("1280 × 720"),"the button of this resolution is lit")
+ tap("PEŁNY EKRAN")
+ await process_frame
+ expect(root.size==monitor and root.mode==Window.MODE_EXCLUSIVE_FULLSCREEN,"the whole monitor, not %s"%root.size)
+ expect(chosen("%d × %d"%[monitor.x,monitor.y]) and root.scaling_3d_scale==1,"a full screen starts with its own resolution")
+ tap("1280 × 720")
+ expect(root.size==monitor and is_equal_approx(root.scaling_3d_scale,720.0/monitor.y),"the full screen shows 3D in 720 lines: %.2f"%root.scaling_3d_scale)
+ tap("GRAFIKA")
+ tap("70%")
+ expect(is_equal_approx(root.scaling_3d_scale,0.7*720/monitor.y),"70% of the chosen resolution")
+ tap("100%")
+ tap("EKRAN")
+ tap("OKNO")
+ await process_frame
+ expect(root.size==Vector2i(1600,900) and root.mode==Window.MODE_WINDOWED and root.scaling_3d_scale==1,"back to the window, sharp again")
+ # The next start on the same monitor, and on a smaller one than the window was made for.
+ app.pilot.frame[0]=99999
+ app.arrange()
+ expect(root.size==app.resolutions()[-1],"the largest window that fits")
+ app.pilot.frame=[720,0]
+ app.arrange()
+
+func chosen(text):
+ return button(text).get_theme_stylebox("normal").bg_color.is_equal_approx(app.DEEP)
+
+func button(text):
+ for item in app.ui.find_children("*","Button",true,false):
+  if item.text==text:return item
+
+# Everything lies in the window, and no button touches another one.
+func inside(id):
+ var view=root.get_visible_rect().grow(0.6)
+ var taken=[]
+ for item in app.ui.find_children("*","Control",true,false):
+  if not item.is_visible_in_tree() or item is ScrollBar:continue
+  var rect=item.get_global_rect()
+  expect(view.encloses(rect),"%s is inside %s, not at %s"%[item.text if "text" in item else item.get_class(),id,rect])
+  if item is Button:
+   for other in taken:expect(not rect.grow(-0.6).intersects(other),"%s has its own place on %s"%[item.text,id])
+   taken.append(rect)
