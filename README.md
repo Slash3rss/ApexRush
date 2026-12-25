@@ -67,6 +67,14 @@ Ustawienia otworzysz z menu i z pauzy. Zmiany działają od razu. Język zmienis
 
 Jeśli telefon się grzeje albo gra zwalnia, zmniejsz rozdzielczość 3D do 70%, a potem wyłącz cienie. Na telefonie domyślna rozdzielczość to 85%.
 
+## Windows
+
+```sh
+godot --headless --export-release Windows build/CobaltCup.exe
+```
+
+Powstaje jeden plik EXE z całą grą, który działa bez instalacji. Eksport wymaga szablonów Godot 4.8 dla Windows. Plik nie jest podpisany, więc przy pierwszym uruchomieniu Windows pokaże ostrzeżenie: wybierz **Więcej informacji → Uruchom mimo to**. Zapis gry leży w `%APPDATA%/Godot/app_userdata/COBALT CUP`.
+
 ## iOS
 
 W GitHub Actions wybierz **Build iPhone IPA → Run workflow**. Zadanie importuje zasoby, eksportuje projekt Xcode i kompiluje wersję arm64 na macOS. W archiwum **CobaltCup-iPhone** znajduje się plik **CobaltCup-unsigned.ipa** do samodzielnego podpisania. Wartość złożona z zer w ustawieniu zespołu służy wyłącznie do wygenerowania projektu Xcode. Workflow wyłącza podpisywanie.
