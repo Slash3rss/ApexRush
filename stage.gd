@@ -1,5 +1,16 @@
 extends Node3D
 
+# Light of every zone after the title picture. The last row is the garage.
+const LOOKS=[
+ {"art":"alps","sun":Color("ffc788"),"power":2.6,"height":0.44,"shade":Color("8fb0c4"),"fill":0.5,"fog":Color("6d8a9c"),"haze":0.0011,"tint":Color("d9e0de"),"richness":0.42,"glow":Color("ffcf9a"),"exposure":0.82},
+ {"art":"canyon","sun":Color("ffb066"),"power":2.6,"height":0.4,"shade":Color("8d9db4"),"fill":0.5,"fog":Color("94705f"),"haze":0.0011,"tint":Color("b9b4b0"),"richness":0.75,"glow":Color("ffae62"),"exposure":0.95},
+ {"art":"city","sun":Color("9cc4e6"),"power":0.6,"height":0.8,"shade":Color("7fa0bd"),"fill":0.5,"fog":Color("13283c"),"haze":0.0016,"tint":Color("c4ccd0"),"richness":0.8,"glow":Color("000000"),"exposure":1.0},
+ {"art":"alps","sun":Color("ffdfba"),"power":1.35,"height":0.9,"shade":Color("93b4c8"),"fill":0.75,"fog":Color("000000"),"haze":0.0,"tint":Color("cbd6d8"),"richness":0.5,"glow":Color("ffcf9a"),"exposure":1.0}
+]
+# The blue of slash3rss.dev.
+const BLUE=Color("3b82f6")
+var fleet
+var face
 var cam=Camera3D.new()
 var pilot
 var rivals=[]
@@ -11,33 +22,56 @@ var jets=[]
 var garage=false
 var close=false
 
-func setup(zone):
+# heading: direction of the start line. The sun hangs low ahead of it, to the left.
+func setup(look,heading=Vector3.FORWARD):
  var env=Environment.new()
  env.background_mode=Environment.BG_SKY
  env.sky=Sky.new()
  var sky=ShaderMaterial.new()
  sky.shader=preload("res://horizon.gdshader")
- sky.set_shader_parameter("panorama",load("res://art/"+["alps","canyon","city"][zone]+".png"))
+ sky.set_shader_parameter("panorama",load("res://art/"+look.art+".png"))
+ for key in ["tint","richness","glow"]:sky.set_shader_parameter(key,look[key])
  env.sky.sky_material=sky
  env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
- env.ambient_light_color=[Color("dcecff"),Color("ffe2ce"),Color("aea3ff")][zone]
- env.ambient_light_energy=0.93
- env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
- env.tonemap_exposure=0.89
+ env.ambient_light_color=look.shade
+ env.ambient_light_energy=look.fill
+ env.tonemap_mode=Environment.TONE_MAPPER_ACES
+ env.tonemap_exposure=look.exposure
+ env.tonemap_white=5
  env.fog_enabled=not garage
- env.fog_light_color=[Color("99c8ef"),Color("f19566"),Color("332871")][zone]
- env.fog_density=0.00155
- env.fog_sky_affect=0.07
+ env.fog_light_color=look.fog
+ env.fog_density=look.haze
+ env.fog_sun_scatter=0.25
+ env.fog_sky_affect=0.05
+ env.glow_intensity=0.55
+ env.glow_hdr_threshold=0.95
+ env.adjustment_enabled=true
+ env.adjustment_color_correction=curves()
  cam.environment=env
  cam.far=3400
  add_child(cam)
  cam.make_current()
  add_child(sun)
- sun.rotation_degrees=Vector3(-48,-34,0)
- sun.light_energy=0.75 if zone==2 else 1.12
- sun.shadow_enabled=true
- sun.directional_shadow_max_distance=145
- sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+ var toward=heading.slide(Vector3.UP).normalized().rotated(Vector3.UP,0.36)
+ sun.basis=Basis.looking_at(-(toward+Vector3.UP*look.height))
+ sun.light_color=look.sun
+ sun.light_energy=look.power
+ sun.light_specular=0.45
+
+func adapt(options):
+ var low=options.shadows==1
+ sun.shadow_enabled=options.shadows>0
+ sun.directional_shadow_max_distance=80 if low else 145
+ sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL if low else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+ cam.environment.glow_enabled=options.bloom==1
+
+# Tone curves of the title picture: shadows sink to blue-black, red leads only in the highlights.
+func curves():
+ var map=GradientTexture1D.new()
+ map.gradient=Gradient.new()
+ map.gradient.offsets=PackedFloat32Array([0,0.12,0.3,0.55,0.8,1])
+ map.gradient.colors=PackedColorArray([Color(0,0.004,0.01),Color(0.068,0.09,0.102),Color(0.235,0.272,0.293),Color(0.54,0.552,0.556),Color(0.825,0.81,0.79),Color(1,0.985,0.96)])
+ return map
 
 func make_ship(model,color,exhaust,player=false):
  var hull=load("res://art/ship%d.glb"%model).instantiate()
@@ -50,30 +84,31 @@ func make_ship(model,color,exhaust,player=false):
    coat.metallic=0.34
    coat.roughness=0.22
    if part.name.begins_with("Engine"):
-    coat.albedo_color=exhaust
+    coat.albedo_color=Color.BLACK
     coat.emission_enabled=true
-    coat.emission=exhaust
-    coat.emission_energy_multiplier=2.3
+    coat.emission=exhaust*exhaust
+    coat.emission_energy_multiplier=1.5
    part.material_override=coat
+  elif part.mesh.surface_get_material(0).transparency:part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  var body=hull.find_child("Hull",true,false)
  if body:
-  for side in [-1,1]:
+  for jet in fleet[model].get("jets",[[-1.14,0,3.45,1],[1.14,0,3.45,1]]):
    var beam=MeshInstance3D.new()
    beam.mesh=CylinderMesh.new()
-   beam.mesh.top_radius=0.29
-   beam.mesh.bottom_radius=0.035
+   beam.mesh.top_radius=0.5*jet[3]
+   beam.mesh.bottom_radius=0.14*jet[3]
    beam.mesh.height=1.0
+   beam.mesh.cap_top=false
+   beam.mesh.cap_bottom=false
    beam.rotation.x=-PI/2
-   var mat=StandardMaterial3D.new()
-   mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-   mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-   mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
-   mat.albedo_color=Color(exhaust,0.84)
+   var mat=ShaderMaterial.new()
+   mat.shader=preload("res://jet.gdshader")
+   mat.set_shader_parameter("color",exhaust)
    beam.material_override=mat
    beam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    body.add_child(beam)
-   beam.position=Vector3(1.14*side,0,3.94)
-   if player:jets.append(beam)
+   beam.position=Vector3(jet[0],jet[1],jet[2]+0.5)
+   if player:jets.append([beam,jet])
  if player:
   hull.add_child(flame)
   flame.position=Vector3(0,0.1,3.8)
@@ -81,9 +116,45 @@ func make_ship(model,color,exhaust,player=false):
   flame.omni_range=7
  return hull
 
-func build_track(index):
+func build_track(index,night,forest):
  var track=load("res://art/track%d.glb"%index).instantiate()
  add_child(track)
+ var road=ShaderMaterial.new()
+ road.shader=preload("res://road.gdshader")
+ road.set_shader_parameter("strip",Color("37cfff" if night else "61efff"))
+ road.set_shader_parameter("kerb",BLUE)
+ var signs=[]
+ for part in track.find_children("*","MeshInstance3D",true,false):
+  var mat=part.mesh.surface_get_material(0)
+  # Only the asphalt is both textured and metallic.
+  if mat.albedo_texture and mat.metallic>0.2:
+   road.set_shader_parameter("surface",mat.albedo_texture)
+   part.material_override=road
+  elif mat.shading_mode==BaseMaterial3D.SHADING_MODE_UNSHADED and mat.albedo_color.b>0.95 and mat.albedo_color.r<0.5:
+   mat.albedo_color=Color("00c4f2")
+  elif mat.albedo_texture and mat.albedo_texture.get_width()>=4*mat.albedo_texture.get_height():
+   var skin=ShaderMaterial.new()
+   skin.shader=preload("res://sign.gdshader")
+   skin.set_shader_parameter("surface",mat.albedo_texture)
+   skin.set_shader_parameter("accent",BLUE)
+   part.material_override=skin
+   if mat.albedo_texture.get_width()==1024:signs.append(part)
+  elif mat.albedo_color.r>0.95 and mat.albedo_color.b<0.15:mat.albedo_color=BLUE
+  elif part.mesh.get_aabb().size.x>4000:
+   mat.albedo_color=Color("16323f")
+   mat.roughness=0.2
+ # The start and every second sign over the road carry the name of the game, the others the route.
+ for i in signs.size():
+  if i>0 and i%2==0:continue
+  signs[i].material_override.set_shader_parameter("bare",true)
+  var title=Label3D.new()
+  title.text=ProjectSettings.get_setting("application/config/name").replace(" ","  ")
+  title.font=face
+  title.font_size=96
+  title.outline_size=0
+  title.pixel_size=minf(0.0234,12.4/face.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,96).x)
+  title.position.z=0.05
+  signs[i].add_child(title)
  var groups=JSON.parse_string(FileAccess.get_file_as_string("res://art/scatter%d.json"%index))
  for i in groups.size():
   var src=track.find_child("Scatter%d"%i,true,false)
@@ -92,6 +163,7 @@ func build_track(index):
   var m=MultiMesh.new()
   m.transform_format=MultiMesh.TRANSFORM_3D
   m.mesh=src.mesh
+  if forest:m.mesh.surface_get_material(0).albedo_color=Color(0.4,0.4,0.4)
   var a=groups[i]
   m.instance_count=int(a.size()/16.0)
   for n in m.instance_count:
@@ -104,11 +176,14 @@ func build_track(index):
   src.hide()
 
 func play(r,index,model,color,exhaust,record):
- setup(int(r.track.zone))
- build_track(index)
+ var zone=int(r.track.zone)
+ setup(LOOKS[zone],-r.frame(0).basis.z)
+ build_track(index,zone==2,zone==0)
  pilot=make_ship(model,color,exhaust,true)
  for i in r.rivals.size():
-  rivals.append(make_ship((i+1)%3,Color(["00deff","ffcc31","fa2461","72f441","8750ff"][i]),Color("75ecff")))
+  var look=r.rivals[i].get("look",[(model+1+i)%fleet.size(),Color(["00deff","ffcc31","fa2461","72f441","8750ff"][i]),Color("75ecff"),""])
+  rivals.append(make_ship(look[0],look[1],look[2]))
+  if look[3]:tag(rivals[i],look[3])
  if r.mode=="rush":
   gate=load("res://art/gate0.glb").instantiate()
   add_child(gate)
@@ -120,6 +195,21 @@ func play(r,index,model,color,exhaust,record):
   tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
   for mesh in ghost.find_children("*","MeshInstance3D",true,false):mesh.material_override=tint
  update_race(r,record)
+
+# The nick stays above the craft, in the same size from near and far.
+func tag(ship,nick):
+ var title=Label3D.new()
+ title.text=nick
+ title.font=face
+ title.font_size=40
+ title.outline_size=14
+ title.outline_modulate=Color("031425")
+ title.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+ title.fixed_size=true
+ title.no_depth_test=true
+ title.pixel_size=0.0009
+ title.position.y=3.7
+ ship.add_child(title)
 
 func pose(obj,f,x,roll,t):
  obj.transform=f.translated_local(Vector3(x,0,0))
@@ -134,7 +224,7 @@ func update_race(r,record):
  for i in rivals.size():
   var a=r.rivals[i]
   rivals[i].visible=not a.out and fposmod(a.s-r.s+45,r.track.length)<690
-  if rivals[i].visible:pose(rivals[i],r.frame(a.s),a.x,0,r.time+i)
+  if rivals[i].visible:pose(rivals[i],r.frame(a.s),a.x,a.get("turn",0.0),r.time+i)
  if gate:gate.transform=r.frame(r.gate_s()).translated_local(Vector3(r.gate_x(),0,0))
  if ghost:
   var n=int(r.time*10)
@@ -143,9 +233,10 @@ func update_race(r,record):
    var k=r.time*10-n
    pose(ghost,r.frame(lerpf(record[n][0],record[n+1][0],k)),lerpf(record[n][1],record[n+1][1],k),0,r.time)
  flame.light_energy=4.2 if r.turbo else 1.4
- for jet in jets:
-  jet.scale.y=(4.9 if r.turbo else 1.2+r.v/105.0)*(1.0+sin(r.time*61)*0.05)
-  jet.position.z=3.45+jet.scale.y/2
+ for pair in jets:
+  var beam=pair[0]
+  beam.scale.y=(4.9 if r.turbo else 1.2+r.v/105.0)*(1.0+sin(r.time*61)*0.05)*pair[1][3]
+  beam.position.z=pair[1][2]+beam.scale.y/2
  cam.position=f*Vector3(r.x*0.94,3.5 if close else 5.5,10.3 if close else 14.0)
  cam.look_at(r.frame(r.s+27)*Vector3(r.x*0.76,1.58,0),f.basis.y)
  cam.rotate_object_local(Vector3.BACK,-r.turn*0.035)
@@ -153,7 +244,7 @@ func update_race(r,record):
 
 func showcase(model,color,exhaust):
  garage=true
- setup(2)
+ setup(LOOKS[3],Vector3.RIGHT)
  pilot=make_ship(model,color,exhaust,true)
  pose(pilot,Transform3D.IDENTITY,0,0,0)
  var floor_mesh=MeshInstance3D.new()
@@ -164,7 +255,7 @@ func showcase(model,color,exhaust):
  var mat=StandardMaterial3D.new()
  mat.metallic=0.65
  mat.roughness=0.24
- mat.albedo_color=Color("2c435a")
+ mat.albedo_color=Color("3c4a55")
  floor_mesh.material_override=mat
  add_child(floor_mesh)
  cam.position=Vector3(8,5.3,-10)
@@ -172,5 +263,6 @@ func showcase(model,color,exhaust):
  cam.h_offset=3.4
  cam.fov=46
  cam.environment.background_mode=Environment.BG_COLOR
- cam.environment.background_color=Color("0a1828")
+ cam.environment.background_color=Color("1a2b36")
+ cam.environment.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
  flame.light_energy=2.5

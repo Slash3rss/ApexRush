@@ -1,9 +1,12 @@
 config_version=5
 
 [application]
-config/name="APEX RUSH"
+config/name="COBALT CUP"
 run/main_scene="res://main.tscn"
 config/icon="res://art/icon.png"
+boot_splash/image="res://art/launch.png"
+boot_splash/bg_color=Color(0.012,0.036,0.076,1)
+boot_splash/stretch_mode=4
 
 [display]
 window/size/viewport_width=1280
@@ -12,9 +15,15 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
+[internationalization]
+locale/fallback="pl"
+
 [input_devices]
 sensors/enable_gravity=true
 sensors/enable_accelerometer=true
+
+[network]
+limits/tcp/connect_timeout_seconds=4
 
 [rendering]
 renderer/rendering_method="mobile"

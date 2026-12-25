@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 
-[node name="ApexRush" type="Node3D"]
+[node name="CobaltCup" type="Node3D"]
 script = ExtResource("1")

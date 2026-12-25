@@ -53,6 +53,49 @@ func _init(data,index,kind,model,levels):
   active=1
   rank=1
 
+# The server draws the order at the start of an online race, in rows of three.
+func line_up(crew,own):
+ var lanes=[-3.5,3.5] if crew.size()==2 else [0.0,-6.6,6.6]
+ for i in crew.size():
+  var place={"id":crew[i].id,"look":crew[i].look,"s":-9.0*floor(i/3.0),"x":lanes[i%3],"v":0.0,"turn":0.0,"lost":0.0,"out":false,"gone":false,"done":false}
+  if place.id==own:
+   s=place.s
+   x=place.x
+   rank=i+1
+  else:
+   place.merge({"goal":place.s,"side":place.x})
+   rivals.append(place)
+ active=crew.size()
+
+# News about the online rivals. Their places are a moment old, so they are moved on by that time.
+func hear(link):
+ for r in rivals:
+  if link.status=="on":
+   var p=link.player(r.id)
+   r.gone=p==null
+   r.done=p!=null and p.time!=null
+  var pose=link.poses.get(r.id)
+  if not link.fresh or pose==null or pose.age>1.5:continue
+  r.goal=pose.s+pose.v*(pose.age+link.lag)
+  r.side=pose.x
+  r.v=pose.v
+  r.turn=pose.turn
+  if r.out or absf(r.goal-r.s)>40:
+   r.s=r.goal
+   r.x=r.side
+  r.lost=0.0
+ link.fresh=false
+ active=1+rivals.filter(func(r):return not r.gone).size()
+
+# Between the news a rival glides on, and without any for two seconds it disappears.
+func follow(r,dt):
+ r.lost+=dt
+ r.out=r.gone or r.lost>2
+ if r.out:return
+ r.goal+=r.v*dt
+ r.s+=maxf(0,r.v*dt+(r.goal-r.s)*minf(1,6*dt))
+ r.x+=(r.side-r.x)*minf(1,10*dt)
+
 func frame(distance):
  var f=fposmod(distance,track.length)*path.size()/track.length
  var i=int(f)%path.size()
@@ -102,6 +145,10 @@ func step(dt,axis,brake,boost):
  rank=1
  var tail=null
  for r in rivals:
+  if mode=="online":
+   follow(r,dt)
+   rank+=int(not r.gone and (r.done or r.s>s))
+   continue
   if r.out:continue
   r.v+=clamp(r.pace+sin(time*0.63+r.phase)*5-r.v,-dt*12,dt*29)
   r.s+=dt*r.v
@@ -130,7 +177,7 @@ func step(dt,axis,brake,boost):
     streak+=1
     var bonus=max(1,2.4-0.2*floor((gates-1)/5.0))+(0.5 if streak>=3 else 0.0)
     deadline+=bonus
-    notify("+%.1f S   •   SERIA %d"%[bonus,streak])
+    notify(tr("+%.1f S   •   SERIA %d")%[bonus,streak])
    else:
     streak=0
     notify("POMINIĘTA BRAMKA")
@@ -154,4 +201,4 @@ func step(dt,axis,brake,boost):
    last=crossing
    done=mode=="solo" or laps.size()==3
    if done:time=crossing
-   else:notify("OKRĄŻENIE %d / 3"%(laps.size()+1))
+   else:notify(tr("OKRĄŻENIE %d / 3")%(laps.size()+1))

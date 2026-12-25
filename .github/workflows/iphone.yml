@@ -37,29 +37,29 @@ jobs:
           set -euo pipefail
           mkdir -p build
           "$GODOT" --headless --import
-          "$GODOT" --headless --export-release iOS "$PWD/build/ApexRush.ipa"
-          test -d build/ApexRush.xcodeproj
+          "$GODOT" --headless --export-release iOS "$PWD/build/CobaltCup.ipa"
+          test -d build/CobaltCup.xcodeproj
       - name: Compile arm64 without signing
         run: |
           set -euo pipefail
           cd build
-          xcodebuild -quiet -project ApexRush.xcodeproj -scheme ApexRush \
+          xcodebuild -quiet -project CobaltCup.xcodeproj -scheme CobaltCup \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Derived" CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
             ONLY_ACTIVE_ARCH=NO ARCHS=arm64 build
           mkdir -p Payload
-          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/ApexRush.app" Payload/ApexRush.app
-          test -s Payload/ApexRush.app/ApexRush
-          plutil -lint Payload/ApexRush.app/Info.plist
-          file Payload/ApexRush.app/ApexRush
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/CobaltCup.app" Payload/CobaltCup.app
+          test -s Payload/CobaltCup.app/CobaltCup
+          plutil -lint Payload/CobaltCup.app/Info.plist
+          file Payload/CobaltCup.app/CobaltCup
           find Payload -name '*.pck' -size +1M | grep .
-          zip -qry ApexRush-unsigned.ipa Payload
-          unzip -tq ApexRush-unsigned.ipa
-          shasum -a 256 ApexRush-unsigned.ipa
+          zip -qry CobaltCup-unsigned.ipa Payload
+          unzip -tq CobaltCup-unsigned.ipa
+          shasum -a 256 CobaltCup-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: ApexRush-iPhone
-          path: build/ApexRush-unsigned.ipa
+          name: CobaltCup-iPhone
+          path: build/CobaltCup-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
