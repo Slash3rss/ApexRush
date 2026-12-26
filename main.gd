@@ -14,7 +14,7 @@ const SAVE="user://pilot.bin"
 # Label, key and the values at both ends of the bar.
 const SPECS=[["PRĘDKOŚĆ","speed",88,113],["DOPALACZ","boost",125,170],["PRZYSPIESZENIE","acc",18,44],["PRZYCZEPNOŚĆ","grip",0.55,1.4],["OSZCZĘDNOŚĆ ENERGII","drain",34,14]]
 # Label, key and value names of the graphics settings.
-const GRAPHICS=[["ROZDZIELCZOŚĆ 3D","scale",["70%","85%","100%"]],["CIENIE","shadows",["WYŁ.","NISKIE","WYSOKIE"]],["WYGŁADZANIE KRAWĘDZI","smooth",["WYŁ.","2×","4×"]],["POŚWIATA ŚWIATEŁ","bloom",["WYŁ.","WŁ."]],["LIMIT FPS","limit",["30","60","120","BRAK"]],["LICZNIK FPS","meter",["WYŁ.","WŁ."]]]
+const GRAPHICS=[["ROZDZIELCZOŚĆ 3D","sharp",["50%","70%","85%","100%"]],["CIENIE","shadows",["WYŁ.","NISKIE","WYSOKIE"]],["WYGŁADZANIE KRAWĘDZI","smooth",["WYŁ.","2×","4×"]],["POŚWIATA ŚWIATEŁ","bloom",["WYŁ.","WŁ."]],["LIMIT FPS","limit",["30","60","120","BRAK"]],["LICZNIK FPS","meter",["WYŁ.","WŁ."]]]
 # What the online screen says about the connection, and what the list says about a friend.
 const LINK={"off":"Brak połączenia z serwerem. Próbuję ponownie…","connecting":"Łączenie z serwerem…","on":"","moved":"Twoje konto działa teraz na innym urządzeniu.","old":"Zaktualizuj grę, aby grać online.","full":"Za dużo prób. Spróbuj ponownie później."}
 const PRESENCE={"on":["ONLINE",Color("8be36b")],"room":["W POKOJU",Color("74f5ff")],"race":["W WYŚCIGU",Color("ffce59")],"off":["OFFLINE",Color("7d8da3")],"asked":["CZEKA",Color("7d8da3")],"asks":["ZAPRASZA",Color("ffce59")]}
@@ -22,7 +22,7 @@ var catalog
 var pilot={"key":"","track":0,"model":0,"stars":[0,0,0,0,0,0,0,0,0],"best":{},"ghosts":{},"awards":{},"configs":[],"owned":[0,1,2],"credits":2500,"level":1,"motion":false,"reverse":false,"neutral":0.0,"portrait":OS.has_feature("ios"),
  # A computer only: size of the interface, full screen, and the lines of the picture in a window and in full screen (0 is all).
  "size":1,"full":0,"frame":[720,0],
- "music":60,"effects":80,"scale":1 if OS.has_feature("mobile") else 2,"shadows":2,"smooth":1,"bloom":1,"limit":3,"meter":0,"language":"pl" if OS.get_locale_language()=="pl" else "en"}
+ "music":60,"effects":80,"sharp":2 if OS.has_feature("mobile") else 3,"auto":OS.has_feature("mobile"),"shadows":2,"smooth":1,"bloom":1,"limit":3,"meter":0,"language":"pl" if OS.get_locale_language()=="pl" else "en"}
 var english=preload("res://english.gd").new()
 var ui=CanvasLayer.new()
 # Above the screens: the FPS counter and invitations.
@@ -49,6 +49,8 @@ var fx=AudioStreamPlayer.new()
 var songs={}
 var tab=0
 var meter
+# Frames and seconds of racing since the last look at the speed.
+var pace=Vector2.ZERO
 var touch=DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
 var fingers={}
 var phase=0.0
@@ -149,6 +151,9 @@ func restore(data):
   # Version 1.2 had one switch for all sound.
   if data.get("sound")==false:data.merge({"music":0,"effects":0})
   data.erase("sound")
+  # Version 1.3 began at 70%.
+  if data.has("scale"):data.sharp=data.scale+1
+  data.erase("scale")
   pilot.merge(data,true)
  for i in range(pilot.configs.size(),catalog.fleet.size()):
   pilot.configs.append({"paint":int(catalog.fleet[i].paint),"levels":[2,2,2],"engine":0})
@@ -167,7 +172,7 @@ func volume(level,key):
 
 func adapt():
  fit()
- var sharp=[0.7,0.85,1.0][pilot.scale]
+ var sharp=[0.5,0.7,0.85,1.0][pilot.sharp]
  # Full screen always has all pixels of the monitor, so the interface stays sharp and only the 3D picture has fewer lines.
  if desk and pilot.full and pilot.frame[1]:sharp*=minf(1,pilot.frame[1]/float(get_window().size.y))
  get_viewport().scaling_3d_scale=sharp
@@ -657,6 +662,7 @@ func choice(title,y,names,now,pick):
 
 func quality(key,value):
  pilot[key]=value
+ if key in ["sharp","shadows"]:pilot.auto=false
  adapt()
  settings()
 
@@ -1149,6 +1155,10 @@ func results():
 func _notification(what):
  if what==NOTIFICATION_APPLICATION_FOCUS_IN:link.wait=0.0
  if what==NOTIFICATION_APPLICATION_FOCUS_OUT and screen=="driving" and not testing:pause()
+ # The back gesture of Android: one screen back, and out of the game from the menu.
+ if what==NOTIFICATION_WM_GO_BACK_REQUEST and not loading:
+  if screen=="home":get_tree().quit()
+  else:back()
 
 func _input(e):
  if loading:return
@@ -1166,6 +1176,17 @@ func _input(e):
   if e.pressed:
    for k in ["left","right","brake","turbo"]:
     if hud[k].visible and hud[k].get_rect().has_point(e.position):fingers[e.index]=k
+
+# A phone with less than 27 frames a second over 4 s of racing gets a lighter picture, step by step.
+func watch(dt):
+ if not pilot.auto:return
+ pace+=Vector2(1,dt)
+ if pace.y<4:return
+ if pace.x/pace.y<27 and (pilot.sharp>0 or pilot.shadows>1):
+  pilot.sharp=maxi(0,pilot.sharp-1)
+  pilot.shadows=mini(1,pilot.shadows)
+  adapt()
+ pace=Vector2.ZERO
 
 func _process(dt):
  if meter.visible:meter.text="%d FPS"%Engine.get_frames_per_second()
@@ -1186,6 +1207,7 @@ func _process(dt):
   stage.pilot.rotation.y=preview_angle+phase*0.34
   return
  if screen!="driving":return
+ if countdown<=0:watch(dt)
  dt=min(dt,0.12)
  var g=gravity() if pilot.motion else Vector3.ZERO
  var motion=g.length()>0.45

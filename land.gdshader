@@ -1,5 +1,6 @@
 // Rock, sand, forest floor and snow. The picture is laid from three sides of the world, so it never stretches and has no seam.
 shader_type spatial;
+render_mode specular_disabled;
 // Height and two slopes
 uniform sampler2D rock : filter_linear_mipmap_anisotropic, repeat_enable;
 // Grain and clouds
@@ -56,5 +57,4 @@ void fragment(){
  NORMAL=normalize((VIEW_MATRIX*vec4(normalize(n-lean+n*dot(lean,n)),0.0)).xyz);
  ALBEDO=color;
  ROUGHNESS=0.95;
- SPECULAR=0.12;
 }

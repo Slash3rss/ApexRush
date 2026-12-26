@@ -255,10 +255,12 @@ func sound():
 
 func graphics():
  var view=app.get_viewport()
- app.quality("scale",0)
- expect(is_equal_approx(view.scaling_3d_scale,0.7),"3D resolution of 70%")
- app.quality("scale",2)
- expect(view.scaling_3d_scale==1,"full 3D resolution")
+ for i in 4:
+  app.quality("sharp",i)
+  expect(is_equal_approx(view.scaling_3d_scale,[0.5,0.7,0.85,1.0][i]),"3D resolution %d"%i)
+ app.restore({"scale":0})
+ expect(app.pilot.sharp==1 and not app.pilot.has("scale"),"a save of version 1.3 keeps its 70%")
+ easing()
  for i in 3:
   app.quality("smooth",i)
   expect(view.msaa_3d==[Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][i],"edge smoothing %d"%i)
@@ -269,6 +271,22 @@ func graphics():
   app.quality("meter",i)
   expect(app.meter.visible==(i==1),"FPS counter %d"%i)
  app.home()
+
+# A slow phone gets a lighter picture until it keeps up, unless the player has chosen one.
+func easing():
+ var race=func(fps):for i in fps*5:app.watch(1.0/fps)
+ app.pilot.merge({"auto":true,"sharp":2,"shadows":2},true)
+ race.call(60)
+ race.call(30)
+ expect(app.pilot.sharp==2 and app.pilot.shadows==2,"30 frames a second are enough")
+ race.call(20)
+ expect(app.pilot.sharp==1 and app.pilot.shadows==1 and is_equal_approx(app.get_viewport().scaling_3d_scale,0.7),"a slow race gets lighter")
+ for i in 4:race.call(20)
+ expect(app.pilot.sharp==0 and app.pilot.shadows==1,"and not lighter than 50%")
+ app.quality("sharp",3)
+ race.call(20)
+ expect(app.pilot.sharp==3,"the choice of the player stays")
+ app.pilot.shadows=2
 
 # The music that plays on a screen, with its volume.
 func heard():
@@ -317,7 +335,7 @@ func screens():
   app._process(0.01)
   await capture("shop%d"%i)
  await options()
- app.back()
+ app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
  expect(app.screen=="home" and heard()==[["menu",1.0]],"menu music in the menu")
 
 func races():

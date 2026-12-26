@@ -4,6 +4,7 @@ config_version=5
 config/name="COBALT CUP"
 run/main_scene="res://main.tscn"
 config/icon="res://art/icon.png"
+config/quit_on_go_back=false
 boot_splash/image="res://art/launch.png"
 boot_splash/bg_color=Color(0.012,0.036,0.076,1)
 boot_splash/stretch_mode=4

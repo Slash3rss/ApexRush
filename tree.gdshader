@@ -1,6 +1,6 @@
 // Spruces: three crossed pictures that take the light as if the tree were round.
 shader_type spatial;
-render_mode world_vertex_coords, cull_disabled, alpha_to_coverage;
+render_mode world_vertex_coords, cull_disabled, alpha_to_coverage, vertex_lighting, specular_disabled;
 uniform sampler2D pine : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 varying flat float own;
 
@@ -20,5 +20,4 @@ void fragment(){
  if(!FRONT_FACING)NORMAL=-NORMAL;
  BACKLIGHT=vec3(0.05,0.07,0.03);
  ROUGHNESS=0.9;
- SPECULAR=0.1;
 }

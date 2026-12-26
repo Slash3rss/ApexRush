@@ -67,7 +67,7 @@ Ustawienia otworzysz z menu i z pauzy. Zmiany działają od razu. Język zmienis
 | Dźwięk | Osobna głośność muzyki oraz silnika i efektów |
 | Grafika | Rozdzielczość 3D, cienie, wygładzanie krawędzi, poświata, limit i licznik FPS |
 
-Jeśli telefon się grzeje albo gra zwalnia, zmniejsz rozdzielczość 3D do 70%, a potem wyłącz cienie. Na telefonie domyślna rozdzielczość to 85%.
+Jeśli telefon się grzeje albo gra zwalnia, zmniejsz rozdzielczość 3D, a potem wyłącz cienie. Na telefonie domyślna rozdzielczość to 85%. Gdy wyścig ma mniej niż 27 klatek na sekundę, gra sama ją zmniejsza, najwyżej do 50%, dopóki nie wybierzesz jej ręcznie.
 
 ## Windows
 
@@ -76,6 +76,14 @@ godot --headless --export-release Windows build/CobaltCup.exe
 ```
 
 Powstaje jeden plik EXE z całą grą, który działa bez instalacji. Eksport wymaga szablonów Godot 4.8 dla Windows. Plik nie jest podpisany, więc przy pierwszym uruchomieniu Windows pokaże ostrzeżenie: wybierz **Więcej informacji → Uruchom mimo to**. Zapis gry leży w `%APPDATA%/Godot/app_userdata/COBALT CUP`.
+
+## Android
+
+```sh
+godot --headless --export-release Android build/CobaltCup.apk
+```
+
+Powstaje APK dla telefonów 64-bitowych z Androidem 7 lub nowszym i Vulkanem. Eksport wymaga szablonu Godot 4.8 dla Androida, Android SDK i JDK. Klucz do podpisu podaj w zmiennych `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` i `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`. Aktualizacja zachowuje zapis gry tylko wtedy, gdy podpisze ją ten sam klucz.
 
 ## iOS
 
